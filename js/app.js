@@ -1,7 +1,7 @@
 import { analyseX, xsOf, sectorsOf, checkReading, turnFor, coverage, round } from './calc.js';
 import { buildScene, mount, snapshot, HOME } from './view3d.js';
 import { makeXlsx, stamp } from './report.js';
-import { uid, newSection, attach, activeSection, countOf, moveX } from './store.js';
+import { uid, newSection, attach, activeSection, countOf, moveX, subtractX } from './store.js';
 import { demoShaft } from './demo.js';
 import { esc, fmt, columns, polar, heat, ring } from './charts.js';
 
@@ -204,12 +204,14 @@ function dlgSections() {
 }
 function dlgSection(id) {
   const s = P.sections.find(q => q.id === id), rest = P.sections.filter(q => q !== s).flatMap(q => [...new Set(q.readings.map(r => r.x))].sort((a, b) => a - b).map(x => [q, x]));
-  dialog(`<h2>${s ? 'Bölümü düzenle' : 'Yeni bölüm'}</h2>${F('name', 'Bölüm adı', s?.name ?? '', 'required placeholder="Örn. Yatak B"')}${rest.length ? `<div><p class="sub">Önceden ölçtüğün x'leri bu bölüme taşı (ops.)</p>${rest.map(([q, x], i) => `<label class="pick"><input type="checkbox" name="mv${i}"><span>x = ${fmt(x, 3)} <span class="sub">${esc(q.name)}</span></span></label>`).join('')}</div>` : ''}${foot(s ? 'Kaydet' : 'Oluştur', s && P.sections.length > 1 ? '<button class="danger" value="del" formnovalidate>Sil</button>' : '')}`, (v, act) => {
+  dialog(`<h2>${s ? 'Bölümü düzenle' : 'Yeni bölüm'}</h2>${F('name', 'Bölüm adı', s?.name ?? '', 'required placeholder="Örn. Yatak B"')}${rest.length ? `<div><p class="sub">Önceden ölçtüğün x'leri bu bölüme taşı (ops.)</p>${rest.map(([q, x], i) => `<label class="pick"><input type="checkbox" name="mv${i}"><span>x = ${fmt(x, 3)} <span class="sub">${esc(q.name)}</span></span></label>`).join('')}</div>` : ''}${rest.length || s?.readings.length ? `${F('minus', "Bu bölümün tüm x'lerinden çıkar (mm, ops.)", '', 'inputmode="decimal" placeholder="Örn. 100"')}<p class="sub">Bölgeyi ayırmak için x'e 100 eklediysen 100 yaz: 101 → 1, 125 → 25.</p>` : ''}${foot(s ? 'Kaydet' : 'Oluştur', s && P.sections.length > 1 ? '<button class="danger" value="del" formnovalidate>Sil</button>' : '')}`, (v, act) => {
     if (act === 'del') { resetView(); commit(() => { P.sections = P.sections.filter(q => q !== s); P.sec = activeSection(P).id; }, `${s.name} silindi (${s.readings.length} ölçüm)`); return; }
     const name = v.name.trim(), mv = rest.filter((_, i) => v['mv' + i]); if (!name) return 'Bir ad gir.';
     if (P.sections.some(q => q !== s && q.name === name)) return 'Bu adda bir bölüm zaten var.';
     const xs = mv.map(m => m[1]), clash = xs.find((x, i) => xs.indexOf(x) !== i || s?.readings.some(r => r.x === x)); if (clash != null) return `x = ${fmt(clash, 3)} bu bölümde iki kez olamaz.`;
-    resetView(); commit(() => { const t = s ?? newSection(name); t.name = name; if (!s) P.sections.push(t); for (const [q, x] of mv) moveX(q, t, x); P.sec = t.id; }, `${name}: ${s ? 'kaydedildi' : 'oluşturuldu'}${mv.length ? `, ${mv.length} x taşındı` : ''}`);
+    const minus = num(v.minus) ?? 0, low = Math.min(...xs, ...(s?.readings ?? []).map(r => r.x)); if (v.minus?.trim() && num(v.minus) == null) return 'Çıkarılacak değer sayı olmalı.';
+    if (minus > 0 && low >= 0 && low - minus < -1e-9) return `x = ${fmt(low, 3)} eksiye düşer. Değeri veya seçtiğin x'leri kontrol et.`;
+    resetView(); commit(() => { const t = s ?? newSection(name); t.name = name; if (!s) P.sections.push(t); for (const [q, x] of mv) moveX(q, t, x); if (minus) subtractX(t, minus); P.sec = t.id; }, `${name}: ${s ? 'kaydedildi' : 'oluşturuldu'}${mv.length ? `, ${mv.length} x taşındı` : ''}${minus ? `, x'lerden ${fmt(minus, 3)} çıkarıldı` : ''}`);
     if (!s && !mv.length) { tab = 'olc'; render(); setTimeout(dlgX); } });
 }
 function resetView() { cut = { from: null, to: null, even: false }; resX = filterX = closing = null; draft = {}; field = null; }

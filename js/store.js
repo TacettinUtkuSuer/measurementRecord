@@ -23,3 +23,11 @@ export function moveX(from, to, x) {
   for (const s of [from, to]) if (s === from ? s.cur?.x === x : !s.cur) { const l = s.readings.at(-1); s.cur = l ? { x: l.x, a0: 0, g: Math.max(...s.readings.filter(r => r.x === l.x).map(r => r.g)) } : null; }
   return true;
 }
+
+/** Bölümdeki tüm x'lerden aynı değeri çıkarır (ölçüm, kapanış, çap ve konum birlikte). */
+export function subtractX(s, v) {
+  const f = x => Math.round((x - v) * 1e6) / 1e6;
+  for (const r of [...s.readings, ...s.closures]) r.x = f(r.x);
+  s.diam = Object.fromEntries(Object.entries(s.diam ?? {}).map(([x, d]) => [f(+x), d]));
+  if (s.cur) s.cur.x = f(s.cur.x);
+}
