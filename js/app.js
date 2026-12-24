@@ -115,9 +115,10 @@ function press(k) {
 }
 
 /* ---------- Sonuçlar ---------- */
+const excelButtons = () => `<button class="primary" data-act="xlsx">Excel indir</button>${navigator.canShare ? '<button data-act="share">Paylaş</button>' : ''}`;
 function overview() {
   if (!P || P.sections.length < 2) return '';
-  return `<div class="card"><h2>Tüm bölümler</h2><div class="scroll"><table><tr><th>Bölüm</th><th>x</th><th>Max TIR (µm)</th>${P.tol != null ? '<th>Durum</th>' : ''}</tr>${P.sections.map(s => { const an = analyseSec(s), w = an.reduce((b, a) => !b || a.tir > b.tir ? a : b, null);
+  return `<div class="card"><div class="row"><h2 class="grow">Tüm bölümler</h2>${countOf(P) ? excelButtons() : ''}</div><p class="sub">Excel dosyası ${P.sections.length} bölümün hepsini içerir.</p><div class="scroll"><table><tr><th>Bölüm</th><th>x</th><th>Max TIR (µm)</th>${P.tol != null ? '<th>Durum</th>' : ''}</tr>${P.sections.map(s => { const an = analyseSec(s), w = an.reduce((b, a) => !b || a.tir > b.tir ? a : b, null);
     return `<tr><td><button class="link" data-act="openS" data-v="${s.id}">${s.id === activeSection(P).id ? '✓ ' : ''}${esc(s.name)}</button></td><td>${an.length}</td><td>${w ? `<b>${w.cov < 360 ? '≥ ' : ''}${pm(w.tir, w.U)}</b><br><span class="sub">x = ${fmt(w.x, 3)}</span>` : '—'}</td>${P.tol != null ? `<td>${w ? tag((an.find(a => a.verdict.startsWith('Aşıyor')) ?? an.find(a => a.verdict === 'Eksik tur') ?? an.find(a => a.verdict === 'Sınırda') ?? w).verdict) : '—'}</td>` : ''}</tr>`; }).join('')}</table></div></div>`;
 }
 const TAG = { Uygun: ['good', '✓'], 'Uygun (U yok)': ['good', '✓'], Aşıyor: ['bad', '✕'], 'Aşıyor (U yok)': ['bad', '✕'], Sınırda: ['warn', '!'], 'Eksik tur': ['warn', '◔'] };
@@ -133,7 +134,7 @@ function results() {
   if (a.drift != null && Math.abs(a.drift) > 2 * P.d) wr.push(`Kapanış kayması ${fmt(a.drift)} µm: saat tur sırasında kaymış olabilir.`);
   for (const s of a.sectors) if (s.outlier) wr.push(`${s.a0}–${s.a1}° bölgesinde aykırı görünen bir ölçüm var. Kayıtlar'da kontrol et.`);
   const wide = matchMedia('(min-width:700px)').matches, S = a.sectors, lab = s => S.length > 6 ? `${s.a0}°` : `${s.a0}–${s.a1}°`;
-  return `${overview()}<div class="card"><div class="row"><h2 class="grow">${P.sections.length > 1 ? esc(activeSection(P).name) : 'Özet'}</h2><button class="primary" data-act="xlsx">Excel indir</button>${navigator.canShare ? '<button data-act="share">Paylaş</button>' : ''}</div>
+  return `${overview()}<div class="card"><div class="row"><h2 class="grow">${P.sections.length > 1 ? esc(activeSection(P).name) : 'Özet'}</h2>${P.sections.length > 1 ? '' : excelButtons()}</div>
     <div class="scroll"><table><tr><th>x (mm)</th><th>n</th><th>TIR ± U (µm)</th>${P.tol != null ? '<th>Durum</th>' : ''}<th>Kaçıklık e</th></tr>${an.map(q => `<tr><td><button class="link" data-act="resX" data-v="${q.x}">${fmt(q.x, 3)}</button></td><td>${q.n}</td><td><b>${q.cov < 360 ? '≥ ' : ''}${pm(q.tir, q.U)}</b></td>${P.tol != null ? `<td>${tag(q.verdict)}</td>` : ''}<td>${fmt(q.fit?.e)}</td></tr>`).join('')}</table></div></div>
   ${an.length > 1 ? `<div class="card"><h3>x boyunca toplam salgı (TIR)</h3>${columns(an.map(q => ({ label: fmt(q.x, 3), v: q.tir, err: q.U, tip: `x = ${fmt(q.x, 3)} mm\nTIR: ${pm(q.tir, q.U)} µm\nKapsama: ${fmt(q.cov)}°` })), { ref: P.tol, refName: 'Tolerans', xTitle: 'x (mm)', yTitle: 'TIR (µm), çubuk: ±U', wide })}</div><div class="card"><h3>Bölge farkı haritası: ortalama R (µm)</h3>${heat(an)}</div>` : ''}
   ${card3d(an)}
@@ -282,7 +283,7 @@ const act = {
   force: () => saveReading(true),
   resX: v => { resX = +v; renderPane(); }, fx: v => { filterX = v == null ? null : +v; renderPane(); }, edit: dlgEdit, step: v => setStep(+v),
   stepCustom: () => dialog(`<h2>Bölge adımı</h2>${F('s', 'Derece (5–180)', show(P.step), 'inputmode="decimal"')}<p class="sub">360'ı tam bölmezse son bölge kısa kalır.</p>${foot('Tamam')}`, v => { const s = num(v.s); if (!(s >= 5 && s <= 180)) return '5 ile 180 arasında bir değer gir.'; setStep(s); }),
-  xlsx: () => { download(excel(), fname('xlsx'), XT); toast('Excel hazır'); },
+  xlsx: () => { download(excel(), fname('xlsx'), XT); toast(P.sections.length > 1 ? `Excel hazır: ${P.sections.filter(s => xsOf(s).length).length} bölüm` : 'Excel hazır'); },
   share: async () => { const f = new File([excel()], fname('xlsx'), { type: XT }); if (!navigator.canShare({ files: [f] })) return act.xlsx(); try { await navigator.share({ files: [f], title: P.name }); } catch (e) { if (e.name !== 'AbortError') act.xlsx(); } },
   json: () => download(JSON.stringify(P, null, 1), fname('json'), 'application/json'), import: importJson,
   delP: () => dialog(`<h2>${esc(P.name)} silinsin mi?</h2><p>${countOf(P)} ölçüm bu cihazdan silinir. Yedeği yoksa geri getirilemez.</p><div class="row"><span class="grow"></span><button type="button" data-act="close">Vazgeç</button><button class="danger" value="ok">Sil</button></div>`, () => { db.projects = db.projects.filter(p => p !== P); P = db.projects[0] ?? null; db.active = P?.id ?? null; resX = null; closing = null; draft = {}; save(); render(); }),
