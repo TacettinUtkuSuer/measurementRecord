@@ -10,6 +10,9 @@ Dosyalar `main` dalındayken: **Settings → Pages → Deploy from a branch → 
 - `js/calc.js` hesaplar, `js/report.js` Excel sayfaları, `js/xlsx.js` xlsx yazıcı, `js/charts.js` grafikler, `js/view3d.js` 3B görünüm, `js/app.js` arayüz.
 - Yeni dosya eklersen `sw.js` içindeki listeye de ekle.
 
+## Veri yapısı
+Şaft → bölüm (ör. Yatak A) → x konumu → tur → açı bölgesi. Bölümler birbirinden bağımsızdır, aynı x değeri farklı bölümlerde kullanılabilir. `js/store.js` eski bölümsüz kayıtları tek bölüme çevirir.
+
 ## Hesap
 - Bölge farkı: $R = \max - \min$
 - Toplam salgı (aynı x içinde): $TIR = \max_i M_i - \min_i m_i$

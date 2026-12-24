@@ -1,28 +1,28 @@
 import { analyseX, xsOf, sectorsOf, checkReading, turnFor, coverage, round } from './calc.js';
 import { buildScene, mount, snapshot, HOME } from './view3d.js';
 import { makeXlsx, stamp } from './report.js';
-import { demoProject } from './demo.js';
+import { uid, newSection, attach, activeSection, countOf, moveX } from './store.js';
+import { demoShaft } from './demo.js';
 import { esc, fmt, columns, polar, heat, ring } from './charts.js';
 
 const $ = s => document.querySelector(s), KEY = 'saft-salgi-v1';
-const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
-const newProject = name => ({ id: uid(), name, partNo: '', operator: '', setup: '', note: '', step: 45, d: 1, tol: null, readings: [], closures: [], diam: {}, cur: null });
+const newProject = name => attach({ id: uid(), name, partNo: '', operator: '', setup: '', note: '', step: 45, d: 1, tol: null });
 let db, P, tab = 'olc', resX = null, closing = null, filterX = null, toastT, draft = {}, field = null, view = { ...HOME }, scene = null, repaint = null, cut = { from: null, to: null, even: false };
 
-function load() { try { db = JSON.parse(localStorage.getItem(KEY)); } catch { db = null; } db ??= { projects: [], active: null, stay: false }; P = db.projects.find(p => p.id === db.active) ?? db.projects[0] ?? null; }
+function load() { try { db = JSON.parse(localStorage.getItem(KEY)); } catch { db = null; } db ??= { projects: [], active: null, stay: false }; db.projects.forEach(attach); P = db.projects.find(p => p.id === db.active) ?? db.projects[0] ?? null; }
 function save() { try { localStorage.setItem(KEY, JSON.stringify(db)); return true; } catch { toast('Kayıt başarısız: tarayıcı depolaması dolu veya kapalı. JSON yedeği al!'); return false; } }
 export function num(s) { s = String(s ?? '').trim().replace(/[−–]/g, '-').replace(',', '.'); return /^-?(\d+\.?\d*|\.\d+)$/.test(s) ? +s : null; }
 const show = v => v == null ? '' : String(v).replace('.', ',');
 
 function toast(text, undo) {
-  const t = $('#toast'); t.innerHTML = `<span>${esc(text)}</span>${undo ? '<button>Geri al</button>' : ''}`; t.classList.add('show');
+  const t = $('#toast'); t.innerHTML = `${undo ? '<button>Geri al</button>' : ''}<span>${esc(text)}</span>`; t.classList.add('show');
   if (undo) t.querySelector('button').onclick = () => { t.classList.remove('show'); undo(); };
   clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove('show'), undo ? 7000 : 4000);
 }
 /** Değişikliği uygular, kaydeder ve tek dokunuşla geri alınabilir yapar. */
 function commit(fn, text) {
   const pid = P.id, before = JSON.stringify(P); fn(); save(); render();
-  if (text) toast(text, () => { const i = db.projects.findIndex(p => p.id === pid); if (i < 0) return; db.projects[i] = JSON.parse(before); P = db.projects[i]; db.active = pid; closing = null; draft = {}; save(); render(); });
+  if (text) toast(text, () => { const i = db.projects.findIndex(p => p.id === pid); if (i < 0) return; db.projects[i] = attach(JSON.parse(before)); P = db.projects[i]; db.active = pid; closing = null; draft = {}; save(); render(); });
 }
 
 /* ---------- Konum ve tur yönetimi ---------- */
@@ -115,11 +115,16 @@ function press(k) {
 }
 
 /* ---------- Sonuçlar ---------- */
+function overview() {
+  if (!P || P.sections.length < 2) return '';
+  return `<div class="card"><h2>Tüm bölümler</h2><div class="scroll"><table><tr><th>Bölüm</th><th>x</th><th>Max TIR (µm)</th>${P.tol != null ? '<th>Durum</th>' : ''}</tr>${P.sections.map(s => { const an = analyseSec(s), w = an.reduce((b, a) => !b || a.tir > b.tir ? a : b, null);
+    return `<tr><td><button class="link" data-act="openS" data-v="${s.id}">${s.id === activeSection(P).id ? '✓ ' : ''}${esc(s.name)}</button></td><td>${an.length}</td><td>${w ? `<b>${w.cov < 360 ? '≥ ' : ''}${pm(w.tir, w.U)}</b><br><span class="sub">x = ${fmt(w.x, 3)}</span>` : '—'}</td>${P.tol != null ? `<td>${w ? tag((an.find(a => a.verdict.startsWith('Aşıyor')) ?? an.find(a => a.verdict === 'Eksik tur') ?? an.find(a => a.verdict === 'Sınırda') ?? w).verdict) : '—'}</td>` : ''}</tr>`; }).join('')}</table></div></div>`;
+}
 const TAG = { Uygun: ['good', '✓'], 'Uygun (U yok)': ['good', '✓'], Aşıyor: ['bad', '✕'], 'Aşıyor (U yok)': ['bad', '✕'], Sınırda: ['warn', '!'], 'Eksik tur': ['warn', '◔'] };
 const tag = v => TAG[v] ? `<span class="tag ${TAG[v][0]}">${TAG[v][1]} ${v}</span>` : '—';
 const pm = (v, U) => fmt(v) + (U != null ? ` ± ${fmt(U)}` : '');
 function results() {
-  const xs = P ? xsOf(P) : []; if (!xs.length) return `<div class="card"><h2>Sonuçlar</h2><p class="sub">İlk ölçümü kaydedince tablo ve grafikler burada görünür.</p></div>`;
+  const xs = P ? xsOf(P) : []; if (!xs.length) return `${overview()}<div class="card"><h2>Sonuçlar</h2><p class="sub">İlk ölçümü kaydedince tablo ve grafikler burada görünür.</p></div>`;
   const an = xs.map(x => analyseX(P, x)), a = an.find(q => q.x === resX) ?? an.at(-1); resX = a.x;
   const wr = [];
   if (a.cov < 360) wr.push(`Turun ${fmt(a.cov)}° kadarı ölçüldü: gerçek TIR bundan büyük olabilir.`);
@@ -128,7 +133,7 @@ function results() {
   if (a.drift != null && Math.abs(a.drift) > 2 * P.d) wr.push(`Kapanış kayması ${fmt(a.drift)} µm: saat tur sırasında kaymış olabilir.`);
   for (const s of a.sectors) if (s.outlier) wr.push(`${s.a0}–${s.a1}° bölgesinde aykırı görünen bir ölçüm var. Kayıtlar'da kontrol et.`);
   const wide = matchMedia('(min-width:700px)').matches, S = a.sectors, lab = s => S.length > 6 ? `${s.a0}°` : `${s.a0}–${s.a1}°`;
-  return `<div class="card"><div class="row"><h2 class="grow">Özet</h2><button class="primary" data-act="xlsx">Excel indir</button>${navigator.canShare ? '<button data-act="share">Paylaş</button>' : ''}</div>
+  return `${overview()}<div class="card"><div class="row"><h2 class="grow">${P.sections.length > 1 ? esc(activeSection(P).name) : 'Özet'}</h2><button class="primary" data-act="xlsx">Excel indir</button>${navigator.canShare ? '<button data-act="share">Paylaş</button>' : ''}</div>
     <div class="scroll"><table><tr><th>x (mm)</th><th>n</th><th>TIR ± U (µm)</th>${P.tol != null ? '<th>Durum</th>' : ''}<th>Kaçıklık e</th></tr>${an.map(q => `<tr><td><button class="link" data-act="resX" data-v="${q.x}">${fmt(q.x, 3)}</button></td><td>${q.n}</td><td><b>${q.cov < 360 ? '≥ ' : ''}${pm(q.tir, q.U)}</b></td>${P.tol != null ? `<td>${tag(q.verdict)}</td>` : ''}<td>${fmt(q.fit?.e)}</td></tr>`).join('')}</table></div></div>
   ${an.length > 1 ? `<div class="card"><h3>x boyunca toplam salgı (TIR)</h3>${columns(an.map(q => ({ label: fmt(q.x, 3), v: q.tir, err: q.U, tip: `x = ${fmt(q.x, 3)} mm\nTIR: ${pm(q.tir, q.U)} µm\nKapsama: ${fmt(q.cov)}°` })), { ref: P.tol, refName: 'Tolerans', xTitle: 'x (mm)', yTitle: 'TIR (µm), çubuk: ±U', wide })}</div><div class="card"><h3>Bölge farkı haritası: ortalama R (µm)</h3>${heat(an)}</div>` : ''}
   ${card3d(an)}
@@ -191,7 +196,25 @@ function dialog(html, onSubmit) {
 }
 const foot = (ok, extra = '') => `<div class="row">${extra}<span class="grow"></span><button type="button" data-act="close">Vazgeç</button><button class="primary" value="ok">${ok}</button></div>`;
 function dlgProjects() {
-  dialog(`<h2>Şaftlar</h2>${db.projects.map(p => `<button type="button" class="rec" data-act="openP" data-v="${p.id}"><span class="grow"><b>${esc(p.name)}</b><br><span class="sub">${p.readings.length} ölçüm${p.partNo ? ' · ' + esc(p.partNo) : ''}</span></span>${p === P ? '✓' : ''}</button>`).join('')}<div class="row"><button type="button" class="primary" data-act="newP">+ Yeni şaft</button><span class="grow"></span><button type="button" data-act="close">Kapat</button></div>`);
+  dialog(`<h2>Şaftlar</h2>${db.projects.map(p => `<button type="button" class="rec" data-act="openP" data-v="${p.id}"><span class="grow"><b>${esc(p.name)}</b><br><span class="sub">${p.sections.length} bölüm · ${countOf(p)} ölçüm${p.partNo ? ' · ' + esc(p.partNo) : ''}</span></span>${p === P ? '✓' : ''}</button>`).join('')}<div class="row"><button type="button" class="primary" data-act="newP">+ Yeni şaft</button><span class="grow"></span><button type="button" data-act="close">Kapat</button></div>`);
+}
+function dlgSections() {
+  const a = activeSection(P);
+  dialog(`<h2>${esc(P.name)}: bölümler</h2><p class="sub">Şaftın ayrı ölçülen yerleri, örneğin yatak, sızdırmazlık yüzeyi. Her bölümün kendi x'leri ve sonuçları olur.</p>${P.sections.map(s => `<div class="row"><button type="button" class="rec grow" data-act="openS" data-v="${s.id}"><span class="grow"><b>${esc(s.name)}</b><br><span class="sub">${new Set(s.readings.map(r => r.x)).size} x · ${s.readings.length} ölçüm</span></span>${s === a ? '✓' : ''}</button><button type="button" data-act="editS" data-v="${s.id}">Düzenle</button></div>`).join('')}<div class="row"><button type="button" class="primary" data-act="editS">+ Yeni bölüm</button><span class="grow"></span><button type="button" data-act="close">Kapat</button></div>`);
+}
+function dlgSection(id) {
+  const s = P.sections.find(q => q.id === id), rest = P.sections.filter(q => q !== s).flatMap(q => [...new Set(q.readings.map(r => r.x))].sort((a, b) => a - b).map(x => [q, x]));
+  dialog(`<h2>${s ? 'Bölümü düzenle' : 'Yeni bölüm'}</h2>${F('name', 'Bölüm adı', s?.name ?? '', 'required placeholder="Örn. Yatak B"')}${rest.length ? `<div><p class="sub">Önceden ölçtüğün x'leri bu bölüme taşı (ops.)</p>${rest.map(([q, x], i) => `<label class="pick"><input type="checkbox" name="mv${i}"><span>x = ${fmt(x, 3)} <span class="sub">${esc(q.name)}</span></span></label>`).join('')}</div>` : ''}${foot(s ? 'Kaydet' : 'Oluştur', s && P.sections.length > 1 ? '<button class="danger" value="del" formnovalidate>Sil</button>' : '')}`, (v, act) => {
+    if (act === 'del') { resetView(); commit(() => { P.sections = P.sections.filter(q => q !== s); P.sec = activeSection(P).id; }, `${s.name} silindi (${s.readings.length} ölçüm)`); return; }
+    const name = v.name.trim(), mv = rest.filter((_, i) => v['mv' + i]); if (!name) return 'Bir ad gir.';
+    if (P.sections.some(q => q !== s && q.name === name)) return 'Bu adda bir bölüm zaten var.';
+    const xs = mv.map(m => m[1]), clash = xs.find((x, i) => xs.indexOf(x) !== i || s?.readings.some(r => r.x === x)); if (clash != null) return `x = ${fmt(clash, 3)} bu bölümde iki kez olamaz.`;
+    resetView(); commit(() => { const t = s ?? newSection(name); t.name = name; if (!s) P.sections.push(t); for (const [q, x] of mv) moveX(q, t, x); P.sec = t.id; }, `${name}: ${s ? 'kaydedildi' : 'oluşturuldu'}${mv.length ? `, ${mv.length} x taşındı` : ''}`);
+    if (!s && !mv.length) { tab = 'olc'; render(); setTimeout(dlgX); } });
+}
+function resetView() { cut = { from: null, to: null, even: false }; resX = filterX = closing = null; draft = {}; field = null; }
+function openSection(id) {
+  if (P.sec !== id) { resetView(); P.sec = id; const c = P.cur; if (c && turnDone(c.x, maxG(c.x))) { c.g = maxG(c.x) + 1; c.a0 = 0; } save(); render(); }   // saat arada yer değiştirdi
 }
 function dlgNew() {
   dialog(`<h2>Yeni şaft</h2>${F('name', 'Ad', '', 'required')}<div class="two"><label>Bölge adımı<select name="step">${[30, 45, 60, 90].map(s => `<option${s === 45 ? ' selected' : ''} value="${s}">${s}°</option>`).join('')}</select></label>${F('d', 'Saat çözünürlüğü (µm)', show(P?.d ?? 1), 'inputmode="decimal"')}</div>${F('tol', 'TIR toleransı (µm, opsiyonel)', '', 'inputmode="decimal"')}${foot('Başla')}`, v => {
@@ -216,25 +239,33 @@ const fname = e => `${P.name.replace(/[\\/:*?"<>|\s]+/g, '_')}_${stamp(Date.now(
 function download(data, name, type) { const u = URL.createObjectURL(new Blob([data], { type })), a = Object.assign(document.createElement('a'), { href: u, download: name }); document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(u), 3e4); }
 function clean(p) {
   const n = v => typeof v === 'number' && isFinite(v), s = v => typeof v === 'string' ? v : '';
-  if (!p || !Array.isArray(p.readings) || !(p.step >= 5 && p.step <= 180) || !(p.d > 0)) throw 0;
+  if (!p || !Array.isArray(p.sections ?? p.readings) || p.sections?.length === 0 || !(p.step >= 5 && p.step <= 180) || !(p.d > 0)) throw 0;
   const q = Object.assign(newProject(s(p.name) || 'Adsız'), { partNo: s(p.partNo), operator: s(p.operator), setup: s(p.setup), note: s(p.note), step: +p.step, d: +p.d, tol: n(p.tol) ? p.tol : null });
+  if (p.sections) { q.sections = p.sections.map((s, i) => Object.assign(newSection(typeof s.name === 'string' && s.name || `Bölüm ${i + 1}`), cleanSec(s, q.step))); q.sec = q.sections[0].id; } else Object.assign(q.sections[0], cleanSec(p, q.step));
+  return q;
+}
+function cleanSec(p, step) {
+  const n = v => typeof v === 'number' && isFinite(v), s = v => typeof v === 'string' ? v : '', q = newSection('');
+  if (!Array.isArray(p.readings)) throw 0;
   q.readings = p.readings.map(r => { if (![r.x, r.a0, r.a1, r.g, r.min, r.max, r.t].every(n) || r.min > r.max || r.a0 < 0 || r.a0 >= r.a1 || r.a1 > 360) throw 0; return { id: uid(), x: r.x, a0: r.a0, a1: r.a1, g: r.g, start: n(r.start) ? r.start : null, min: r.min, max: r.max, t: r.t, ex: !!r.ex, note: s(r.note) }; });
   q.closures = (Array.isArray(p.closures) ? p.closures : []).filter(c => [c.x, c.g, c.v, c.t].every(n)).map(({ x, g, v, t }) => ({ x, g, v, t }));
   for (const [x, v] of Object.entries(p.diam ?? {})) if (isFinite(+x) && n(v) && v > 0) q.diam[+x] = v;
-  const l = q.readings.reduce((b, r) => !b || r.t >= b.t ? r : b, null); q.cur = l && { x: l.x, a0: sectorsOf(q.step).findLast(z => z[0] <= l.a0)[0], g: Math.max(...q.readings.filter(r => r.x === l.x).map(r => r.g)) };
-  return q;
+  const l = q.readings.reduce((b, r) => !b || r.t >= b.t ? r : b, null); q.cur = l && { x: l.x, a0: sectorsOf(step).findLast(z => z[0] <= l.a0)[0], g: Math.max(...q.readings.filter(r => r.x === l.x).map(r => r.g)) };
+  return { readings: q.readings, closures: q.closures, diam: q.diam, cur: q.cur };
 }
 function importJson() {
   const i = Object.assign(document.createElement('input'), { type: 'file', accept: '.json,application/json' });
-  i.onchange = async () => { try { const p = clean(JSON.parse(await i.files[0].text())); if (db.projects.some(q => q.name === p.name)) p.name += ' (yüklenen)'; db.projects.push(p); open(p); toast(`${p.name}: ${p.readings.length} ölçüm yüklendi`); } catch { toast('Bu dosya geçerli bir yedek değil. Hiçbir şey değişmedi.'); } }; i.click();
+  i.onchange = async () => { try { const p = clean(JSON.parse(await i.files[0].text())); if (db.projects.some(q => q.name === p.name)) p.name += ' (yüklenen)'; db.projects.push(p); open(p); toast(`${p.name}: ${countOf(p)} ölçüm yüklendi`); } catch { toast('Bu dosya geçerli bir yedek değil. Hiçbir şey değişmedi.'); } }; i.click();
 }
-function open(p) { cut = { from: null, to: null, even: false }; P = p; db.active = p.id; resX = null; filterX = null; closing = null; draft = {}; save(); render(); }
+function open(p) { resetView(); P = p; db.active = p.id; save(); render(); }
 
 /* ---------- Olaylar ---------- */
-const excel = () => { const an = xsOf(P).map(x => analyseX(P, x)); return makeXlsx(P, an.length ? snapshot(buildScene(P, an), { ...HOME, ex: view.ex }) : null); };
+const inSection = s => ({ ...s, d: P.d, tol: P.tol }), analyseSec = s => { const v = inSection(s); return xsOf(v).map(x => analyseX(v, x)); };
+const excel = () => makeXlsx(P, P.sections.map(s => [s, analyseSec(s)]).filter(q => q[1].length).map(([s, an]) => ({ name: s.name, data: snapshot(buildScene(s, an), { ...HOME, ex: view.ex }) })));
 const act = {
+  sections: dlgSections, editS: dlgSection, openS: v => { $('#dlg').close(); openSection(v); },
   projects: dlgProjects, newP: dlgNew, newX: dlgX, close: () => $('#dlg').close(), openP: v => { $('#dlg').close(); open(db.projects.find(p => p.id === v)); },
-  demo: () => { const p = demoProject(uid()); db.projects.push(p); tab = 'sonuc'; open(p); toast('Örnek (sahte) veri eklendi'); },
+  demo: () => { const p = attach(demoShaft(uid())); db.projects.push(p); tab = 'sonuc'; open(p); toast('Örnek (sahte) veri eklendi'); },
   x: v => { goX(+v); resX = +v; field = 'start'; render(); focusField('start'); }, sec: v => goSec(+v),
   prevS: () => { const S = secs(), i = S.indexOf(S.find(s => s[0] === curSec()[0])); goSec(S[(i + S.length - 1) % S.length][0]); }, nextS: () => { const S = secs(), i = S.findIndex(s => s[0] === curSec()[0]); goSec(S[(i + 1) % S.length][0]); },
   stay: () => { db.stay = !db.stay; save(); renderMeasure(true); }, skipClose: () => { closing = null; draft = {}; field = 'start'; renderMeasure(true); },
@@ -252,7 +283,7 @@ const act = {
   xlsx: () => { download(excel(), fname('xlsx'), XT); toast('Excel hazır'); },
   share: async () => { const f = new File([excel()], fname('xlsx'), { type: XT }); if (!navigator.canShare({ files: [f] })) return act.xlsx(); try { await navigator.share({ files: [f], title: P.name }); } catch (e) { if (e.name !== 'AbortError') act.xlsx(); } },
   json: () => download(JSON.stringify(P, null, 1), fname('json'), 'application/json'), import: importJson,
-  delP: () => dialog(`<h2>${esc(P.name)} silinsin mi?</h2><p>${P.readings.length} ölçüm bu cihazdan silinir. Yedeği yoksa geri getirilemez.</p><div class="row"><span class="grow"></span><button type="button" data-act="close">Vazgeç</button><button class="danger" value="ok">Sil</button></div>`, () => { db.projects = db.projects.filter(p => p !== P); P = db.projects[0] ?? null; db.active = P?.id ?? null; resX = null; closing = null; draft = {}; save(); render(); }),
+  delP: () => dialog(`<h2>${esc(P.name)} silinsin mi?</h2><p>${countOf(P)} ölçüm bu cihazdan silinir. Yedeği yoksa geri getirilemez.</p><div class="row"><span class="grow"></span><button type="button" data-act="close">Vazgeç</button><button class="danger" value="ok">Sil</button></div>`, () => { db.projects = db.projects.filter(p => p !== P); P = db.projects[0] ?? null; db.active = P?.id ?? null; resX = null; closing = null; draft = {}; save(); render(); }),
 };
 document.addEventListener('click', e => {
   const k = e.target.closest('[data-key]'); if (k) return press(k.dataset.key);
@@ -279,7 +310,7 @@ addEventListener('scroll', () => { tipEl.hidden = true; }, { passive: true });
 addEventListener('storage', e => { if (e.key === KEY) { load(); closing = null; render(); } });        // başka sekmede değişti
 
 const TABS = [['olc', 'Ölç'], ['sonuc', 'Sonuç'], ['kayit', 'Kayıtlar'], ['ayar', 'Ayarlar']];
-function renderTop() { $('#top').innerHTML = `<button class="proj" data-act="projects">${P ? esc(P.name) : 'Şaft Salgı Kaydı'} ▾</button><button data-act="newP" aria-label="Yeni şaft">+ Şaft</button>`; }
+function renderTop() { $('#top').innerHTML = `<button class="proj" data-act="projects">${P ? esc(P.name) : 'Şaft Salgı Kaydı'} ▾</button>${P ? `<button class="proj" data-act="sections" aria-label="Bölüm: ${esc(activeSection(P).name)}">${esc(activeSection(P).name)} ▾</button>` : ''}`; }
 function renderPane() { const wide = matchMedia('(min-width:1000px)').matches, t = tab === 'olc' ? 'sonuc' : tab; if (tab === 'olc' && !wide) { $('#pane').innerHTML = ''; return; } $('#pane').innerHTML = t === 'sonuc' ? results() : t === 'kayit' ? records() : settings(); mount3d(); }
 function render() {
   $('main').dataset.view = tab; renderTop(); renderMeasure(); renderPane();

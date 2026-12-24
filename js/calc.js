@@ -53,7 +53,7 @@ export function tinv(p, nu) {
 /** Genişletilmiş belirsizlik: uA'nın serbestlik derecesi nu, uB'ninki sonsuz (Welch–Satterthwaite). */
 export function expand(uA, uB, nu) {
   const uc = Math.hypot(uA, uB);
-  const nuEff = uA > 0 ? Math.max(1, Math.floor(Math.min(NU_INF, nu * (uc / uA) ** 4))) : NU_INF;
+  const nuEff = uA > 0 ? Math.max(1, Math.floor(Math.min(NU_INF, nu * (uc / uA) ** 4) + 1e-6)) : NU_INF;
   const k = tinv(P95, nuEff);
   return { uA, uB, uc, nuEff, k, U: k * uc };
 }
