@@ -7,7 +7,7 @@ import { esc, fmt, columns, polar, heat, ring } from './charts.js';
 const $ = s => document.querySelector(s), KEY = 'saft-salgi-v1';
 const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
 const newProject = name => ({ id: uid(), name, partNo: '', operator: '', setup: '', note: '', step: 45, d: 1, tol: null, readings: [], closures: [], diam: {}, cur: null });
-let db, P, tab = 'olc', resX = null, closing = null, filterX = null, toastT, draft = {}, field = null, view = { ...HOME }, scene = null, repaint = null;
+let db, P, tab = 'olc', resX = null, closing = null, filterX = null, toastT, draft = {}, field = null, view = { ...HOME }, scene = null, repaint = null, cut = { from: null, to: null, even: false };
 
 function load() { try { db = JSON.parse(localStorage.getItem(KEY)); } catch { db = null; } db ??= { projects: [], active: null, stay: false }; P = db.projects.find(p => p.id === db.active) ?? db.projects[0] ?? null; }
 function save() { try { localStorage.setItem(KEY, JSON.stringify(db)); return true; } catch { toast('Kayıt başarısız: tarayıcı depolaması dolu veya kapalı. JSON yedeği al!'); return false; } }
@@ -142,15 +142,19 @@ function results() {
 
 /* ---------- 3B ---------- */
 const exText = () => scene.auto ? `${fmt(scene.auto * view.ex, 0)}×` : '—';
-function card3d(an) {
-  scene = buildScene(P, an);
-  const notes = [an.length < 2 ? 'Şaftın boyunca eğriliği görmek için en az 2–3 farklı x ölç.' : '', scene.noDir.length ? `x = ${scene.noDir.map(x => fmt(x, 3)).join('; ')}: başlangıç okumaları eksik, kaçıklık yönü çizilemedi.` : '', scene.hasDiam ? (scene.squeezed ? 'Boy, ekrana sığması için ölçeklendi.' : '') : 'Çaplar girilmedi, kalınlık temsilî (Ayarlar → Nominal çaplar).'].filter(Boolean);
-  return `<div class="card"><h3>3B görünüm</h3><canvas class="d3" id="c3" tabindex="0" role="img" aria-label="Şaftın abartılmış 3B görünümü. Ok tuşlarıyla döndürülür."></canvas>
+function card3d(all) {
+  const xs = all.map(a => a.x); if (!xs.includes(cut.from)) cut.from = null; if (!xs.includes(cut.to) || cut.to < (cut.from ?? xs[0])) cut.to = null;
+  const lo = cut.from ?? xs[0], hi = cut.to ?? xs.at(-1), an = all.filter(a => a.x >= lo && a.x <= hi), opt = (l, v) => l.map(x => `<option value="${x}"${x === v ? ' selected' : ''}>${fmt(x, 3)}</option>`).join('');
+  scene = buildScene(P, an, cut.even);
+  const limits = xs.length < 2 ? '' : `<div class="row lim"><span class="sub">x sınırı</span><select data-cut="from" aria-label="En küçük x">${opt(xs, lo)}</select><span>–</span><select data-cut="to" aria-label="En büyük x">${opt(xs.filter(x => x >= lo), hi)}</select><span class="sub">mm</span>${an.length < xs.length ? '<button data-act="cutAll">Tümü</button>' : ''}<button data-act="even" aria-pressed="${cut.even}" class="${cut.even ? 'on' : ''}">Eşit aralık</button></div>`;
+  const notes = [cut.even && an.length > 1 ? 'x araları eşit çizildi, gerçek mesafe değil.' : '', all.length < 2 ? 'Şaftın boyunca eğriliği görmek için en az 2–3 farklı x ölç.' : '', scene.noDir.length ? `x = ${scene.noDir.map(x => fmt(x, 3)).join('; ')}: başlangıç okumaları eksik, kaçıklık yönü çizilemedi.` : '', scene.hasDiam ? (scene.squeezed ? 'Boy, ekrana sığması için ölçeklendi.' : '') : 'Çaplar girilmedi, kalınlık temsilî (Ayarlar → Nominal çaplar).'].filter(Boolean);
+  return `<div class="card" id="card3"><h3>3B görünüm</h3>${limits}<canvas class="d3" id="c3" tabindex="0" role="img" aria-label="Şaftın abartılmış 3B görünümü. Ok tuşlarıyla döndürülür."></canvas>
     <div class="row"><button data-act="v3" data-v="home">Baştan</button><button data-act="v3" data-v="side">Yandan</button><button data-act="v3" data-v="end">Uçtan</button><button data-act="v3" data-v="in" aria-label="Yakınlaştır">+</button><button data-act="v3" data-v="out" aria-label="Uzaklaştır">−</button></div>
     <label class="row sub">Abartma <input type="range" id="ex3" class="grow" min="0" max="2" step="0.05" value="${view.ex}"><b id="ex3v">${exText()}</b></label>
     <div class="legend"><span><i style="background:linear-gradient(90deg,rgb(var(--h0)),rgb(var(--h1)))"></i>R: ${fmt(scene.lo, 1)}–${fmt(scene.hi, 1)} µm (ölçülen x)</span><span><i style="background:var(--ink2);opacity:.35"></i>Tahminî ara yüzey</span><span><i style="background:var(--s2);height:3px;vertical-align:4px"></i>Kesit merkezleri</span><span>┄ Dönme ekseni</span></div>
     <p class="sub">0° çizgisi tüm x'lerde aynı olmalı. ${esc(notes.join(' '))}</p></div>`;
 }
+const redraw3 = () => { $('#card3').outerHTML = card3d(xsOf(P).map(x => analyseX(P, x))); mount3d(); };
 function mount3d() {
   const cv = $('#c3'); repaint = null; if (!cv) return;
   repaint = mount(cv, scene, view, (f, x, y) => { const t = $('#tip'); t.hidden = !f; if (f) placeTip(`x = ${fmt(f.s.x, 3)} mm, ${f.sec.a0}–${f.sec.a1}°\nOrt. R: ${pm(f.sec.meanR, f.sec.unc?.U)} µm (n=${f.sec.n})\nTIR: ${pm(f.s.a.tir, f.s.a.U)} µm`, x, y); });
@@ -224,7 +228,7 @@ function importJson() {
   const i = Object.assign(document.createElement('input'), { type: 'file', accept: '.json,application/json' });
   i.onchange = async () => { try { const p = clean(JSON.parse(await i.files[0].text())); if (db.projects.some(q => q.name === p.name)) p.name += ' (yüklenen)'; db.projects.push(p); open(p); toast(`${p.name}: ${p.readings.length} ölçüm yüklendi`); } catch { toast('Bu dosya geçerli bir yedek değil. Hiçbir şey değişmedi.'); } }; i.click();
 }
-function open(p) { P = p; db.active = p.id; resX = null; filterX = null; closing = null; draft = {}; save(); render(); }
+function open(p) { cut = { from: null, to: null, even: false }; P = p; db.active = p.id; resX = null; filterX = null; closing = null; draft = {}; save(); render(); }
 
 /* ---------- Olaylar ---------- */
 const excel = () => { const an = xsOf(P).map(x => analyseX(P, x)); return makeXlsx(P, an.length ? snapshot(buildScene(P, an), { ...HOME, ex: view.ex }) : null); };
@@ -240,6 +244,7 @@ const act = {
     commit(() => { if (!done) for (const r of cur) { r.ex = true; r.note ||= 'Yarım tur, baştan alındı'; } P.cur.g = maxG(x) + 1; P.cur.a0 = 0; draft = {}; closing = null; field = 'start'; }, done ? 'Yeni tur başladı. Tamamlanan tur korunuyor.' : `Tur baştan başladı, ${cur.length} ölçüm hariç tutuldu`);
     focusField('start');
   },
+  even: () => { cut.even = !cut.even; redraw3(); }, cutAll: () => { cut.from = cut.to = null; redraw3(); },
   v3: v => { if (v === 'in') view.zoom *= 1.25; else if (v === 'out') view.zoom /= 1.25; else Object.assign(view, v === 'home' ? { ...HOME, ex: view.ex } : v === 'side' ? { yaw: 0, pitch: 0, zoom: 1 } : { yaw: -Math.PI / 2, pitch: 0, zoom: 1 }); repaint?.(); },
   force: () => saveReading(true),
   resX: v => { resX = +v; renderPane(); }, fx: v => { filterX = v == null ? null : +v; renderPane(); }, edit: dlgEdit, step: v => setStep(+v),
@@ -259,6 +264,7 @@ document.addEventListener('focusin', e => { if (e.target.dataset?.f) { field = e
 document.addEventListener('input', e => { if (e.target.id === 'ex3') { view.ex = +e.target.value; $('#ex3v').textContent = exText(); repaint?.(); } const k = e.target.dataset?.f; if (k) { draft[k] = e.target.value; msg('', ''); } });
 document.addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.dataset?.f) { e.preventDefault(); next(); } });
 document.addEventListener('change', e => {
+  const ck = e.target.dataset?.cut; if (ck) { const xs = xsOf(P), v = +e.target.value; cut[ck] = v === (ck === 'from' ? xs[0] : xs.at(-1)) ? null : v; redraw3(); return; }
   const dx = e.target.dataset?.diam;
   if (dx != null) { const v = num(e.target.value); P.diam ??= {}; if (!e.target.value.trim()) delete P.diam[dx]; else if (v > 0) P.diam[dx] = v; else { e.target.value = show(P.diam[dx]); toast('Geçersiz çap, eski değer korundu.'); } save(); return; }
   if (e.target.form?.id !== 'setF') return; const { name, value } = e.target, v = num(value);

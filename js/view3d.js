@@ -15,13 +15,14 @@ export function profileOf(a) {
   return { f, center: measured ? [fit.a, fit.b] : null, measured };
 }
 
-export function buildScene(p, an) {
+/** even: ölçülen x'leri gerçek mesafe yerine eşit aralıkla dizer. */
+export function buildScene(p, an, even = false) {
   const diam = p.diam ?? {}, x0 = an[0].x, x1 = an.at(-1).x, L = x1 - x0 || 20;
   const known = an.filter(a => diam[a.x] > 0), near = x => known.reduce((b, a) => !b || Math.abs(a.x - x) < Math.abs(b.x - x) ? a : b, null);
   const secs = an.map(a => { const n = near(a.x), pr = profileOf(a); return { a, x: a.x, r: n ? diam[n.x] / 2 : L * 0.16, dev: Array.from({ length: NA }, (_, i) => pr.f(i * 360 / NA)), center: pr.center, measured: pr.measured }; });
-  const rMax = Math.max(...secs.map(s => s.r)), rMin = Math.min(...secs.map(s => s.r)), len = Math.min(Math.max(L, rMax * 2.5), rMax * 11), kx = len / L;
+  const rMax = Math.max(...secs.map(s => s.r)), rMin = Math.min(...secs.map(s => s.r)), len = Math.min(Math.max(even ? rMax * 1.6 * (an.length - 1) : L, rMax * 2.5), rMax * 11), kx = len / L, n1 = an.length - 1;
   const all = an.flatMap(a => a.sectors.map(s => s.meanR)), amp = Math.max(0, ...secs.flatMap(s => s.dev.map(Math.abs)));
-  return { secs, len, squeezed: known.length > 0 && Math.abs(kx - 1) > 0.01, sx: x => (x - (x0 + x1) / 2) * kx, rMax, w: len * 0.022, lo: Math.min(...all), hi: Math.max(...all), hasDiam: known.length > 0,
+  return { secs, len, squeezed: !even && known.length > 0 && Math.abs(kx - 1) > 0.01, sx: even && n1 ? x => (an.findIndex(a => a.x === x) / n1 - .5) * len : x => (x - (x0 + x1) / 2) * kx, rMax, w: len * 0.022, lo: Math.min(...all), hi: Math.max(...all), hasDiam: known.length > 0,
     auto: amp > 0 ? rMin * 0.3 / (amp / 1000) : 0, noDir: secs.filter(s => !s.measured).map(s => s.x) };
 }
 
