@@ -1,0 +1,21 @@
+import test from 'node:test'; import assert from 'node:assert/strict';
+import { analyseX, sectorsOf, tinv, fitEccentricity, checkReading, coverage, outlierIndex, verdict } from '../js/calc.js';
+import { makeXlsx } from '../js/report.js'; import { demoProject } from '../js/demo.js';
+const near = (a, b, e = 1e-3) => assert.ok(Math.abs(a - b) < e, `${a} ≠ ${b}`);
+let id = 0; const R = (a0, a1, min, max, g = 1, start = null, x = 1) => ({ id: ++id, x, a0, a1, g, start, min, max, t: id, ex: false });
+const P = readings => ({ d: 1, tol: null, readings, closures: [] });
+
+test('t tablosu', () => { near(tinv(.05, 1), 12.706); near(tinv(.05, 10), 2.228); near(tinv(.05, 100), 1.984); near(tinv(.0455, 1e7), 2); });
+test('bölge adımı 360 bölmese de turu kapatır', () => { assert.deepEqual(sectorsOf(100).at(-1), [300, 360]); assert.equal(sectorsOf(45).length, 8); assert.equal(coverage(sectorsOf(70).map(([a0, a1]) => ({ a0, a1 }))), 360); });
+test('TIR bölge farkından ayrı hesaplanır', () => { const a = analyseX(P([R(0, 180, 20, 40), R(180, 360, 35, 60)]), 1); assert.equal(a.tir, 40); assert.equal(a.sectors[0].meanR, 20); assert.equal(a.U, null); });
+test('karışık sıra ve farklı sıfırlar ortak noktadan hizalanır', () => {
+  const a = analyseX(P([R(240, 360, 5, 15, 2), R(0, 120, 0, 10), R(120, 240, 110, 130, 2), R(120, 240, 10, 30)]), 1);
+  assert.equal(a.cov, 360); near(a.offsets.get(2), 100); near(a.tir, 125); });
+test('ortak noktası olmayan sıfırlar TIR için birleştirilmez', () => { const a = analyseX(P([R(0, 180, 0, 10), R(180, 360, 500, 510, 2)]), 1); assert.equal(a.cov, 180); assert.equal(a.tir, 10); assert.equal(a.dropped, 1); });
+test('hariç tutulan ölçüm hesaba girmez', () => { const p = P([R(0, 360, 0, 10), R(0, 360, 0, 99)]); p.readings[1].ex = true; assert.equal(analyseX(p, 1).tir, 10); });
+test('belirsizlik elle hesapla uyuşur', () => { const u = analyseX(P([R(0, 360, 0, 10), R(0, 360, 0, 12), R(0, 360, 0, 14)]), 1).sectors[0].unc; near(u.uA, 2 / Math.sqrt(3)); near(u.uB, 1 / Math.sqrt(6)); near(u.uc, 1.2247); });
+test('eksen kaçıklığı geri bulunur', () => { const f = fitEccentricity(sectorsOf(45).map(([a]) => ({ ang: a, v: 7 + 5 * Math.cos((a - 60) * Math.PI / 180) }))); near(f.e, 5); near(f.phase, 60); near(f.form, 0); assert.equal(fitEccentricity([0, 45, 90, 135].map(ang => ({ ang, v: 1 }))), null); });
+test('giriş kontrolleri', () => { const p = P([R(0, 45, 0, 10)]); assert.ok(checkReading(p, R(45, 90, 5, 1)).error); assert.ok(checkReading(p, R(45, 90, 1, 5, 1, 9)).error); assert.ok(checkReading(p, R(45, 90, 50, 60)).warn); assert.deepEqual(checkReading(p, R(45, 90, 50, 60, 2)), {}); });
+test('aykırı değer', () => { assert.equal(outlierIndex([20, 21, 20, 19, 20, 45], 1), 5); assert.equal(outlierIndex([20, 20, 20, 21], 1), -1); });
+test('karar kuralı', () => { const v = o => verdict({ cov: 360, tol: 40, ...o }); assert.equal(v({ tir: 30, U: 3 }), 'Uygun'); assert.equal(v({ tir: 39, U: 3 }), 'Sınırda'); assert.equal(v({ tir: 50, U: 3 }), 'Aşıyor'); assert.equal(v({ tir: 30, U: 3, cov: 90 }), 'Eksik tur'); });
+test('xlsx üretilir', () => { const b = makeXlsx(demoProject('d', 0)); assert.equal(String.fromCharCode(b[0], b[1]), 'PK'); });
