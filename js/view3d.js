@@ -85,7 +85,7 @@ export function mount(cv, sc, view, onPick) {
   cv.onkeydown = e => { const m = { ArrowLeft: ['yaw', -.12], ArrowRight: ['yaw', .12], ArrowUp: ['pitch', -.12], ArrowDown: ['pitch', .12] }[e.key]; if (m) { e.preventDefault(); view[m[0]] += m[1]; lim(); } };
   new ResizeObserver(redraw).observe(cv); paint(); return lim;
 }
-export function snapshot(sc, view) {
+export function snapshot(sc, view, type = 'image/png') {
   const cv = document.createElement('canvas'); cv.width = 1400; cv.height = 760; draw(cv.getContext('2d'), 1400, 760, sc, { ...view, zoom: 1 }, LIGHT);
-  return Uint8Array.from(atob(cv.toDataURL('image/png').split(',')[1]), c => c.charCodeAt(0));
+  return Uint8Array.from(atob(cv.toDataURL(type, .92).split(',')[1]), c => c.charCodeAt(0));
 }

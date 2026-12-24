@@ -2,6 +2,8 @@ import { analyseX, xsOf, sectorsOf, checkReading, turnFor, coverage, round } fro
 import { buildScene, mount, snapshot, HOME } from './view3d.js';
 import { makeXlsx, stamp } from './report.js';
 import { uid, newSection, attach, activeSection, countOf, moveX, subtractX } from './store.js';
+import { makePdf } from './pdfreport.js';
+import { parseFont } from './pdf.js';
 import { demoShaft } from './demo.js';
 import { esc, fmt, columns, polar, heat, ring } from './charts.js';
 
@@ -115,10 +117,10 @@ function press(k) {
 }
 
 /* ---------- Sonuçlar ---------- */
-const excelButtons = () => `<button class="primary" data-act="xlsx">Excel indir</button>${navigator.canShare ? '<button data-act="share">Paylaş</button>' : ''}`;
+const excelButtons = () => `<button class="primary" data-act="pdf">PDF indir</button><button data-act="xlsx">Excel indir</button>${navigator.canShare ? '<button data-act="share">Paylaş</button>' : ''}`;
 function overview() {
   if (!P || P.sections.length < 2) return '';
-  return `<div class="card"><div class="row"><h2 class="grow">Tüm bölümler</h2>${countOf(P) ? excelButtons() : ''}</div><p class="sub">Excel dosyası ${P.sections.length} bölümün hepsini içerir.</p><div class="scroll"><table><tr><th>Bölüm</th><th>x</th><th>Max TIR (µm)</th>${P.tol != null ? '<th>Durum</th>' : ''}</tr>${P.sections.map(s => { const an = analyseSec(s), w = an.reduce((b, a) => !b || a.tir > b.tir ? a : b, null);
+  return `<div class="card"><div class="row"><h2 class="grow">Tüm bölümler</h2>${countOf(P) ? excelButtons() : ''}</div><p class="sub">PDF ve Excel ${P.sections.length} bölümün hepsini içerir.</p><div class="scroll"><table><tr><th>Bölüm</th><th>x</th><th>Max TIR (µm)</th>${P.tol != null ? '<th>Durum</th>' : ''}</tr>${P.sections.map(s => { const an = analyseSec(s), w = an.reduce((b, a) => !b || a.tir > b.tir ? a : b, null);
     return `<tr><td><button class="link" data-act="openS" data-v="${s.id}">${s.id === activeSection(P).id ? '✓ ' : ''}${esc(s.name)}</button></td><td>${an.length}</td><td>${w ? `<b>${w.cov < 360 ? '≥ ' : ''}${pm(w.tir, w.U)}</b><br><span class="sub">x = ${fmt(w.x, 3)}</span>` : '—'}</td>${P.tol != null ? `<td>${w ? tag((an.find(a => a.verdict.startsWith('Aşıyor')) ?? an.find(a => a.verdict === 'Eksik tur') ?? an.find(a => a.verdict === 'Sınırda') ?? w).verdict) : '—'}</td>` : ''}</tr>`; }).join('')}</table></div></div>`;
 }
 const TAG = { Uygun: ['good', '✓'], 'Uygun (U yok)': ['good', '✓'], Aşıyor: ['bad', '✕'], 'Aşıyor (U yok)': ['bad', '✕'], Sınırda: ['warn', '!'], 'Eksik tur': ['warn', '◔'] };
@@ -265,7 +267,14 @@ function open(p) { resetView(); P = p; db.active = p.id; save(); render(); }
 /* ---------- Olaylar ---------- */
 const inSection = s => ({ ...s, d: P.d, tol: P.tol }), analyseSec = s => { const v = inSection(s); return xsOf(v).map(x => analyseX(v, x)); };
 const excel = () => makeXlsx(P, P.sections.map(s => [s, analyseSec(s)]).filter(q => q[1].length).map(([s, an]) => ({ name: s.name, data: snapshot(buildScene(s, an), { ...HOME, ex: view.ex }) })));
+let fonts;
+async function pdf() {
+  try { fonts ??= await Promise.all(['Regular', 'Bold'].map(async w => { const r = await fetch(`fonts/Inter-${w}.ttf`); if (!r.ok) throw 0; return parseFont(await r.arrayBuffer()); })); }
+  catch { fonts = null; return toast('PDF yazı tipi yüklenemedi. Bir kez internete bağlanıp tekrar dene.'); }
+  download(makePdf(P, fonts, g => ({ data: snapshot(buildScene(g.section, g.an), { ...HOME, ex: view.ex }, 'image/jpeg'), w: 1400, h: 760 })), fname('pdf'), 'application/pdf'); toast('PDF hazır');
+}
 const act = {
+  pdf,
   sections: dlgSections, editS: dlgSection, openS: v => { $('#dlg').close(); openSection(v); },
   projects: dlgProjects, newP: dlgNew, newX: dlgX, close: () => $('#dlg').close(), openP: v => { $('#dlg').close(); open(db.projects.find(p => p.id === v)); },
   demo: () => { const p = attach(demoShaft(uid())); db.projects.push(p); tab = 'sonuc'; open(p); toast('Örnek (sahte) veri eklendi'); },

@@ -1,13 +1,13 @@
 # measurementRecord: Şaft Salgı Kaydı
 
-Komparatör saati ile şaft salgısını bölge bölge kaydeden, belirsizliği hesaplayan ve Excel raporu üreten statik web uygulaması. Telefon ve masaüstünde çalışır; sunucu, kurulum veya dış kütüphane gerektirmez. Veriler yalnız tarayıcıda tutulur (JSON ile yedeklenir/taşınır).
+Komparatör saati ile şaft salgısını bölge bölge kaydeden, belirsizliği hesaplayan ve PDF ve Excel raporu üreten statik web uygulaması. Telefon ve masaüstünde çalışır; sunucu, kurulum veya dış kütüphane gerektirmez. Veriler yalnız tarayıcıda tutulur (JSON ile yedeklenir/taşınır).
 
 ## Yayınlama
 Dosyalar `main` dalındayken: **Settings → Pages → Deploy from a branch → main / (root)**.
 
 ## Geliştirme
 - `python3 -m http.server` ile aç, `npm test` ile hesapları test et.
-- `js/calc.js` hesaplar, `js/report.js` Excel sayfaları, `js/xlsx.js` xlsx yazıcı, `js/charts.js` grafikler, `js/view3d.js` 3B görünüm, `js/app.js` arayüz.
+- `js/calc.js` hesaplar, `js/report.js` Excel sayfaları, `js/xlsx.js` xlsx yazıcı, `js/insight.js` rapor özeti ve yorumlar, `js/pdfreport.js` PDF raporu, `js/pdf.js` PDF yazıcı (`fonts/` Inter, OFL lisanslı), `js/charts.js` grafikler, `js/view3d.js` 3B görünüm, `js/app.js` arayüz.
 - Yeni dosya eklersen `sw.js` içindeki listeye de ekle.
 
 ## Veri yapısı
