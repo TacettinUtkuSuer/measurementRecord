@@ -7,7 +7,7 @@ Dosyalar `main` dalındayken: **Settings → Pages → Deploy from a branch → 
 
 ## Geliştirme
 - `python3 -m http.server` ile aç, `npm test` ile hesapları test et.
-- `js/calc.js` hesaplar, `js/report.js` Excel sayfaları, `js/xlsx.js` xlsx yazıcı, `js/charts.js` grafikler, `js/app.js` arayüz.
+- `js/calc.js` hesaplar, `js/report.js` Excel sayfaları, `js/xlsx.js` xlsx yazıcı, `js/charts.js` grafikler, `js/view3d.js` 3B görünüm, `js/app.js` arayüz.
 - Yeni dosya eklersen `sw.js` içindeki listeye de ekle.
 
 ## Hesap
@@ -15,4 +15,4 @@ Dosyalar `main` dalındayken: **Settings → Pages → Deploy from a branch → 
 - Toplam salgı (aynı x içinde): $TIR = \max_i M_i - \min_i m_i$
 - Bölge belirsizliği: $U = k\sqrt{s^2/n + d^2/6}$, $k$ Student-t (yaklaşık %95). $n \ge 5$ ise bölgenin kendi $s$ değeri, değilse x'teki havuzlanmış $s$.
 - Eksen kaçıklığı: $r(\theta)=a_0+a\cos\theta+b\sin\theta$, $e=\sqrt{a^2+b^2}$
-- Aynı x'teki farklı saat sıfırları, ortak ölçülen noktalardan en küçük karelerle hizalanır. Farklı x'lerin ham değerleri birbiriyle karşılaştırılmaz.
+- Her x tek saat sıfırıyla ölçülmüş sayılır ve turların ortalaması alınır; turlar arasındaki toplu kayma ortak bölgelerden giderilir. Saat tur ortasında oynarsa tur baştan alınır. Farklı x'lerin ham değerleri birbiriyle karşılaştırılmaz.

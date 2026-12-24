@@ -2,7 +2,7 @@
 import { sectorsOf } from './calc.js';
 export function demoProject(id, t0 = Date.now() - 36e5) {
   let seed = 7; const rnd = () => ((seed = seed * 16807 % 2147483647) / 2147483647 - 0.5) * 2;
-  const p = { id, name: 'ÖRNEK şaft', partNo: 'ORN-001', operator: '', setup: 'İki V-blok', note: 'Uygulamanın ürettiği sahte veri', step: 45, d: 1, tol: 40, readings: [], closures: [] };
+  const p = { id, name: 'ÖRNEK şaft', partNo: 'ORN-001', operator: '', setup: 'İki V-blok', note: 'Uygulamanın ürettiği sahte veri', step: 45, d: 1, tol: 40, readings: [], closures: [], diam: { 1: 20, 25: 30, 50: 24 } };
   let n = 0;
   for (const [x, e, ph, turns] of [[1, 9, 60, 4], [25, 13, 75, 3], [50, 17, 90, 3]]) {
     const f = a => e * Math.cos((a - ph) * Math.PI / 180) + 2.5 * Math.cos(3 * a * Math.PI / 180);

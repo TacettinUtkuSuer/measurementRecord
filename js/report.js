@@ -1,4 +1,4 @@
-// Projeyi Excel sayfalarına çevirir. İstatistikler canlı formüldür; yalnız sıfır hizalama ofsetleri uygulamadan sayı olarak gelir.
+// Projeyi Excel sayfalarına çevirir. İstatistikler canlı formüldür; yalnız tur hizalama ofsetleri uygulamadan sayı olarak gelir.
 import { analyseX, xsOf, keyOf, byOrder, P95, OWN_S_MIN_N } from './calc.js';
 import { buildXlsx, col } from './xlsx.js';
 
@@ -8,10 +8,10 @@ const two = n => String(n).padStart(2, '0');
 export const stamp = t => { const d = new Date(t); return `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())} ${two(d.getHours())}:${two(d.getMinutes())}`; };
 const kF = (uA, uc, nu) => `TINV(${P95},IF(${uA}=0,1000000,MAX(1,INT(MIN(1000000,${nu}*(${uc}/${uA})^4)))))`;
 
-export function reportSheets(p) {
+export function reportSheets(p, png) {
   const an = xsOf(p).map(x => analyseX(p, x)), D = 'Özet!$B$7', TOL = 'Özet!$B$8';
   /* Ham veri */
-  const raw = [H(['#', 'x (mm)', 'Başl. açı (°)', 'Bitiş açı (°)', 'Sıfır no', 'Başlangıç (µm)', 'Min (µm)', 'Max (µm)', 'Fark R (µm)', 'Sıfır ofseti (µm)', 'Hizalı başl.', 'Hizalı min', 'Hizalı max', 'Zaman', 'Not'])];
+  const raw = [H(['#', 'x (mm)', 'Başl. açı (°)', 'Bitiş açı (°)', 'Tur no', 'Başlangıç (µm)', 'Min (µm)', 'Max (µm)', 'Fark R (µm)', 'Tur ofseti (µm)', 'Hizalı başl.', 'Hizalı min', 'Hizalı max', 'Zaman', 'Not'])];
   const rawRow = (r, off) => { const n = raw.length + 1, al = off != null, s = al && r.start != null;
     raw.push([c(n - 1, 'int'), c(r.x, 'x'), c(r.a0, 'x'), c(r.a1, 'x'), c(r.g, 'int'), c(r.start, 'input'), c(r.min, 'input'), c(r.max, 'input'), c(r.max - r.min, 'num', `H${n}-G${n}`),
       al ? c(off, 'ofs') : null, s ? c(r.start - off, 'num', `F${n}-J${n}`) : null, al ? c(r.min - off, 'num', `G${n}-J${n}`) : null, al ? c(r.max - off, 'num', `H${n}-J${n}`) : null, c(stamp(r.t), 'cell'), c(r.note, 'cell')]); return n; };
@@ -22,7 +22,7 @@ export function reportSheets(p) {
   an.forEach((a, xi) => {
     const s0 = st.length + 1, s1 = st.length + a.sectors.length, rg = q => `$${q}$${s0}:$${q}$${s1}`;
     for (const s of a.sectors) {
-      const ns = s.rows.map(r => rawRow(r, a.used.has(r) ? a.offsets.get(r.g) : null)), f = q => `'Ham Veri'!$${q}$${ns[0]}:$${q}$${ns.at(-1)}`, n = st.length + 1, u = s.unc;
+      const ns = s.rows.map(r => rawRow(r, a.offsets.get(r.g))), f = q => `'Ham Veri'!$${q}$${ns[0]}:$${q}$${ns.at(-1)}`, n = st.length + 1, u = s.unc;
       const dq = v => v.length ? v.reduce((t, w) => t + (w - v.reduce((q, z) => q + z, 0) / v.length) ** 2, 0) : 0;
       pos[a.x + '|' + s.key] = n;
       const pn = `(SUM(${rg('E')})-ROWS(${rg('E')}))`;
@@ -46,8 +46,8 @@ export function reportSheets(p) {
       c(sumR, 'num', `AVERAGE(${S('F')})`), c(Math.max(...a.sectors.map(s => s.meanR)), 'num', `MAX(${S('F')})`),
       F ? c(F.e, 'key', `SQRT(${E('K')}^2+${E('L')}^2)`) : c('', 'cell'), F ? c(F.phase, 'num', F.e < 1e-9 ? undefined : `MOD(DEGREES(ATAN2(${E('K')},${E('L')})),360)`) : c('', 'cell'),
       F ? c(F.form, 'num', `MAX(Eksantriklik!$G$${e0}:$G$${e1})-MIN(Eksantriklik!$G$${e0}:$G$${e1})`) : c('', 'cell'), c(a.drift, 'num'),
-      c(a.nuA, 'int', `2*SUM(${S('Q')})-2*COUNT(${S('R')})-${a.groups - 1}`), c(a.sA, 'ofs', `IF(M${n}>0,SQRT(SUM(${S('U')})/M${n}),"")`),
-      c(a.unc?.uA, 'ofs', `IF(N${n}="","",N${n}*SQRT(1/${mi('R', 'MAX')}+1/${mi('S', 'MIN')}))`), c(a.unc?.uc, 'ofs', `IF(N${n}="","",SQRT(O${n}^2+${D}^2/6))`), c(p.tol, 'ofs', `IF(${TOL}="","",${TOL})`)]);
+      c(a.nuA, 'int', `2*SUM(${S('Q')})-2*COUNT(${S('R')})-${a.fitted}`), c(a.sA, 'ofs', `IF(M${n}>0,SQRT(SUM(${S('U')})/M${n}),"")`),
+      c(a.unc?.uA, 'ofs', `IF(N${n}="","",N${n}*SQRT(1/${mi('R', 'MAX')}+1/${mi('S', 'MIN')}))`), c(a.unc?.uc, 'ofs', `IF(N${n}="","",SQRT(O${n}^2+${D}^2/6))`), c(p.tol, 'ofs', `IF(${TOL}="","",${TOL})`), c(p.diam?.[a.x], 'x')]);
   });
   const ex = p.readings.filter(r => r.ex).sort((a, b) => a.x - b.x || byOrder(a, b));
   if (ex.length) { raw.push([], [{ v: 'Hariç tutulan ölçümler (hesaba girmez)', s: 'label' }]); ex.forEach(r => rawRow(r, null)); }
@@ -55,10 +55,10 @@ export function reportSheets(p) {
   an.forEach((a, i) => { const l = block.get(a.x).lin; if (l) { const r = ec[i + 1] ??= []; l.forEach((v, j) => r[8 + j] = v); } });
 
   const last = 10 + an.length, info = (l, v, s = 'inputText') => [{ v: l, s: 'label' }, { v: v ?? '', s }];
-  const summary = { name: 'Özet', grid: false, cols: [30, 12, 12, 12, 12, 18, 12, 12, 14, 14, 14, 14, 9, 9, 9, 9, 10], freeze: [10, 1], heights: { 0: 26, 9: 46 },
+  const summary = { name: 'Özet', grid: false, cols: [30, 12, 12, 12, 12, 18, 12, 12, 14, 14, 14, 14, 9, 9, 9, 9, 10, 11], freeze: [10, 1], heights: { 0: 26, 9: 46 },
     rows: [[{ v: 'Şaft salgı ölçüm raporu: ' + p.name, s: 'title' }], info('Parça no', p.partNo), info('Ölçen', p.operator), info('Rapor tarihi', stamp(Date.now())), info('Referans / yataklama', p.setup), info('Not', p.note),
       info('Saat çözünürlüğü (µm)', p.d, 'input'), info('TIR toleransı (µm)', p.tol, 'input'), [],
-      H(['x (mm)', 'Ölçüm sayısı', 'Kapsama (°)', 'TIR (µm)', 'U (TIR) (µm)', 'Durum', 'Ort. bölge farkı', 'En büyük bölge farkı', 'Eksen kaçıklığı e', 'Yüksek nokta (°)', 'Kalan form (µm)', 'Kapanış kayması', 'ν', 's', 'u_A', 'u_c', 'Tolerans']), ...oz],
+      H(['x (mm)', 'Ölçüm sayısı', 'Kapsama (°)', 'TIR (µm)', 'U (TIR) (µm)', 'Durum', 'Ort. bölge farkı', 'En büyük bölge farkı', 'Eksen kaçıklığı e', 'Yüksek nokta (°)', 'Kalan form (µm)', 'Kapanış kayması', 'ν', 's', 'u_A', 'u_c', 'Tolerans', 'Nominal çap (mm)']), ...oz],
     cf: [{ ref: `F11:F${last}`, rules: [['Uygun', 'good'], ['Aşıyor', 'bad'], ['Sınırda', 'warn'], ['Eksik', 'warn']] }] };
 
   const secs = [...new Map(an.flatMap(a => a.sectors).map(s => [s.key, s])).values()].sort((a, b) => a.a0 - b.a0 || a.a1 - b.a1);
@@ -76,15 +76,15 @@ export function reportSheets(p) {
   const about = ['Bu dosya nasıl okunur?', 'Sarı hücreler girdidir: Ham Veri sayfasındaki okumaları veya Özet sayfasındaki çözünürlük ve toleransı değiştirirsen istatistikler ve grafikler güncellenir.',
     'R = max − min. Bölge farkıdır; saatin sıfırından etkilenmez, bu yüzden farklı x ve farklı sıfırlar arasında karşılaştırılabilir.',
     'TIR = en büyük hizalı max − en küçük hizalı min. Yalnız aynı x içinde hesaplanır. Kapsama 360° değilse gerçek TIR daha büyük olabilir.',
-    'Sıfır no: saatin sıfırlandığı veya x değiştirilip geri dönüldüğü her durumda artar. Aynı x içindeki farklı sıfırlar, ortak ölçülen noktalardan en küçük karelerle hizalanır. Ofsetler uygulamada hesaplanmış sabit sayılardır. Ortak noktası olmayan ölçümlerin hizalı sütunları boştur: R hesabına girer, TIR hesabına girmez.',
+    'Her x kendi içinde tek saat sıfırıyla ölçülmüş sayılır ve turların ortalaması alınır. Turlar arasındaki toplu kayma (saatin sıfırı değişse bile) ortak ölçülen bölgelerden en küçük karelerle giderilir. Tur ofsetleri uygulamada hesaplanmış sabit sayılardır.',
     `u_A = s/√n. Bölgede en az ${OWN_S_MIN_N} tekrar varsa bölgenin kendi s değeri, yoksa o x'teki tüm tekrarların havuzlanmış s değeri kullanılır.`,
     'u_B = d/√6: iki okumanın farkında saat çözünürlüğü d. Saatin kalibrasyon hatası ve düzenek etkileri dahil değildir.',
     'U = k·√(u_A² + u_B²). k, Student-t dağılımından yaklaşık %95 güven için (Welch–Satterthwaite serbestlik derecesi); çok tekrarda 2 olur. Hiç tekrar yoksa U boş kalır.',
     'Eksen kaçıklığı: r(θ) = a₀ + a·cosθ + b·sinθ uydurulur, e = √(a² + b²). Kaçıklığın TIR payı 2e kadardır. En az 4 başlangıç okuması ve noktalar arasında en çok 120° boşluk gerekir.',
     'Kalan form: kaçıklık çıkarıldıktan sonra başlangıç noktalarında kalan en büyük fark. Kapanış kayması: tur sonunda 0° okumasının tur başına göre değişimi.'];
   return [summary, { name: 'Bölge İstatistiği', cols: [9, 12, 9, 9, 7, 9, 9, 10, 10, 11, 9, 9, 9, 9, 9, 9, 9, 11, 11, 9, 9], freeze: [1, 2], heights: { 0: 34 }, rows: st },
-    { name: 'Grafikler', grid: false, rows: [[{ v: 'Grafikler', s: 'title' }]], charts }, heat, { name: 'Eksantriklik', cols: [9, 9, 14, 9, 9, 11, 10, 4, 9, 10, 10, 10], freeze: [1, 0], rows: ec },
+    { name: 'Grafikler', grid: false, rows: [[{ v: 'Grafikler', s: 'title' }]], charts }, ...(png ? [{ name: '3B Görünüm', grid: false, rows: [[{ v: '3B görünüm (sapmalar abartılıdır)', s: 'title' }], [{ v: 'Dolu bantlar ölçülen x konumlarıdır, renk ortalama R (koyu = büyük). Aradaki soluk yüzey tahmindir. Turuncu çizgi kesit merkezlerini, kesikli çizgi dönme eksenini gösterir.', s: 'muted' }]], images: [{ at: [0, 3], w: 980, h: 532, data: png, alt: 'Şaftın 3B görünümü' }] }] : []), heat, { name: 'Eksantriklik', cols: [9, 9, 14, 9, 9, 11, 10, 4, 9, 10, 10, 10], freeze: [1, 0], rows: ec },
     { name: 'Ham Veri', cols: [6, 9, 11, 11, 8, 13, 10, 10, 11, 13, 11, 11, 11, 17, 30], freeze: [1, 2], heights: { 0: 34 }, rows: raw },
     { name: 'Açıklama', grid: false, cols: [120], rows: about.map((v, i) => [{ v, s: i ? 'wrap' : 'title' }]), heights: Object.fromEntries(about.map((t, i) => [i, i ? 18 * Math.ceil(t.length / 115) : 26])) }];
 }
-export const makeXlsx = p => buildXlsx(reportSheets(p));
+export const makeXlsx = (p, png) => buildXlsx(reportSheets(p, png));

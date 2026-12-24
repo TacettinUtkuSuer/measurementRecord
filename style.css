@@ -56,6 +56,8 @@ dialog{border:0;border-radius:16px;background:var(--card);color:var(--ink);width
 #toast{position:fixed;left:50%;top:calc(3px + env(safe-area-inset-top));transform:translateX(-50%);z-index:9;background:#191919;color:#fff;border-radius:12px;padding:8px 14px;display:none;gap:10px;align-items:center;width:max-content;max-width:calc(100vw - 24px);font-size:.92rem;border:1px solid #444}
 #toast.show{display:flex}#toast button{min-height:30px;padding:2px 10px;background:none;border:0;color:#84b9f3;font-weight:650}
 #tip{position:fixed;z-index:10;background:#191919;color:#fff;border:1px solid #444;border-radius:8px;padding:6px 9px;font-size:.82rem;pointer-events:none;white-space:pre-line;max-width:240px}
+canvas.d3{display:block;width:100%;height:clamp(260px,44vh,420px);touch-action:none;cursor:grab;border-radius:10px}
+input[type=range]{accent-color:var(--acc);min-height:36px}
 math{font-size:1.1rem}
 main[data-view=olc] #pane,main:not([data-view=olc]) #measure{display:none}
 @media(max-width:480px){th,td{padding:6px 5px}}

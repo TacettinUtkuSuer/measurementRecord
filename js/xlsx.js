@@ -9,7 +9,7 @@ const crc = b => { let c = ~0; for (const v of b) c = CRC[(c ^ v) & 255] ^ c >>>
 function zip(files) {
   const parts = [], dir = []; let off = 0, dl = 0;
   for (const [name, text] of files) {
-    const n = enc.encode(name), b = enc.encode(text), h = new DataView(new ArrayBuffer(30)), c = new DataView(new ArrayBuffer(46)), sum = crc(b);
+    const n = enc.encode(name), b = typeof text === 'string' ? enc.encode(text) : text, h = new DataView(new ArrayBuffer(30)), c = new DataView(new ArrayBuffer(46)), sum = crc(b);
     h.setUint32(0, 0x04034b50, true); c.setUint32(0, 0x02014b50, true); c.setUint16(4, 20, true);
     for (const [v, o] of [[h, 4], [c, 6]]) {
       v.setUint16(o, 20, true); v.setUint16(o + 2, 0x800, true); v.setUint16(o + 8, 33, true);
@@ -63,7 +63,7 @@ function sheetXml(sh, first) {
     `<sheetViews><sheetView${sh.grid === false ? ' showGridLines="0"' : ''}${first ? ' tabSelected="1"' : ''} workbookViewId="0">${pane}</sheetView></sheetViews><sheetFormatPr defaultRowHeight="15"/>` +
     (sh.cols ? `<cols>${sh.cols.map((w, i) => `<col min="${i + 1}" max="${i + 1}" width="${w}" customWidth="1"/>`).join('')}</cols>` : '') +
     `<sheetData>${rows}</sheetData>${sh.merges?.length ? `<mergeCells count="${sh.merges.length}">${sh.merges.map(m => `<mergeCell ref="${m}"/>`).join('')}</mergeCells>` : ''}${cf}` +
-    `<pageMargins left="0.4" right="0.4" top="0.5" bottom="0.5" header="0.3" footer="0.3"/><pageSetup paperSize="9" orientation="landscape" fitToWidth="1" fitToHeight="0"/>${sh.charts?.length ? '<drawing r:id="rId1"/>' : ''}</worksheet>`;
+    `<pageMargins left="0.4" right="0.4" top="0.5" bottom="0.5" header="0.3" footer="0.3"/><pageSetup paperSize="9" orientation="landscape" fitToWidth="1" fitToHeight="0"/>${sh.charts?.length || sh.images?.length ? '<drawing r:id="rId1"/>' : ''}</worksheet>`;
 }
 
 /* Grafikler */
@@ -94,22 +94,24 @@ const REL = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships
 const rels = l => HEAD + `<Relationships xmlns="${PREL}">${l.map(([t, u], i) => `<Relationship Id="rId${i + 1}" Type="${REL}/${t}" Target="${u}"/>`).join('')}</Relationships>`;
 
 export function buildXlsx(sheets) {
-  const f = [], ct = []; let nc = 0, nd = 0;
+  const f = [], ct = []; let nc = 0, nd = 0, ni = 0;
   sheets.forEach((sh, i) => {
     const n = i + 1; f.push([`xl/worksheets/sheet${n}.xml`, sheetXml(sh, !i)]);
     ct.push([`/xl/worksheets/sheet${n}.xml`, 'spreadsheetml.worksheet']);
-    if (!sh.charts?.length) return;
+    if (!sh.charts?.length && !sh.images?.length) return;
     nd++; const rl = [];
-    const anchors = sh.charts.map((c, j) => { nc++; f.push([`xl/charts/chart${nc}.xml`, chartXml(c)]); ct.push([`/xl/charts/chart${nc}.xml`, 'drawingml.chart']); rl.push(['chart', `../charts/chart${nc}.xml`]);
+    const anchors = (sh.charts ?? []).map((c, j) => { nc++; f.push([`xl/charts/chart${nc}.xml`, chartXml(c)]); ct.push([`/xl/charts/chart${nc}.xml`, 'drawingml.chart']); rl.push(['chart', `../charts/chart${nc}.xml`]);
       const [c0, r0, c1, r1] = c.at, m = (t, a, b) => `<xdr:${t}><xdr:col>${a}</xdr:col><xdr:colOff>0</xdr:colOff><xdr:row>${b}</xdr:row><xdr:rowOff>0</xdr:rowOff></xdr:${t}>`;
       return `<xdr:twoCellAnchor>${m('from', c0, r0)}${m('to', c1, r1)}<xdr:graphicFrame macro=""><xdr:nvGraphicFramePr><xdr:cNvPr id="${j + 2}" name="Grafik ${j + 1}" descr="${X(c.title)}"/><xdr:cNvGraphicFramePr/></xdr:nvGraphicFramePr><xdr:xfrm><a:off x="0" y="0"/><a:ext cx="0" cy="0"/></xdr:xfrm><a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/chart"><c:chart xmlns:c="http://schemas.openxmlformats.org/drawingml/2006/chart" r:id="rId${j + 1}"/></a:graphicData></a:graphic></xdr:graphicFrame><xdr:clientData/></xdr:twoCellAnchor>`; });
+    for (const im of sh.images ?? []) { ni++; f.push([`xl/media/image${ni}.png`, im.data]); rl.push(['image', `../media/image${ni}.png`]); const n = rl.length, ext = `cx="${im.w * 9525}" cy="${im.h * 9525}"`;
+      anchors.push(`<xdr:oneCellAnchor><xdr:from><xdr:col>${im.at[0]}</xdr:col><xdr:colOff>0</xdr:colOff><xdr:row>${im.at[1]}</xdr:row><xdr:rowOff>0</xdr:rowOff></xdr:from><xdr:ext ${ext}/><xdr:pic><xdr:nvPicPr><xdr:cNvPr id="${n + 1}" name="Resim ${n}" descr="${X(im.alt)}"/><xdr:cNvPicPr><a:picLocks noChangeAspect="1"/></xdr:cNvPicPr></xdr:nvPicPr><xdr:blipFill><a:blip r:embed="rId${n}"/><a:stretch><a:fillRect/></a:stretch></xdr:blipFill><xdr:spPr><a:xfrm><a:off x="0" y="0"/><a:ext ${ext}/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></xdr:spPr></xdr:pic><xdr:clientData/></xdr:oneCellAnchor>`); }
     f.push([`xl/drawings/drawing${nd}.xml`, HEAD + `<xdr:wsDr xmlns:xdr="http://schemas.openxmlformats.org/drawingml/2006/spreadsheetDrawing" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:r="${REL}">${anchors.join('')}</xdr:wsDr>`],
       [`xl/drawings/_rels/drawing${nd}.xml.rels`, rels(rl)], [`xl/worksheets/_rels/sheet${n}.xml.rels`, rels([['drawing', `../drawings/drawing${nd}.xml`]])]);
     ct.push([`/xl/drawings/drawing${nd}.xml`, 'drawing']);
   });
   const type = t => t === 'drawing' ? 'application/vnd.openxmlformats-officedocument.drawing+xml' : `application/vnd.openxmlformats-officedocument.${t}+xml`;
   ct.push(['/xl/workbook.xml', 'spreadsheetml.sheet.main'], ['/xl/styles.xml', 'spreadsheetml.styles']);
-  return zip([['[Content_Types].xml', HEAD + `<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/>${ct.map(([p, t]) => `<Override PartName="${p}" ContentType="${type(t)}"/>`).join('')}</Types>`],
+  return zip([['[Content_Types].xml', HEAD + `<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Default Extension="png" ContentType="image/png"/>${ct.map(([p, t]) => `<Override PartName="${p}" ContentType="${type(t)}"/>`).join('')}</Types>`],
     ['_rels/.rels', rels([['officeDocument', 'xl/workbook.xml']])],
     ['xl/workbook.xml', HEAD + `<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="${REL}"><sheets>${sheets.map((s, i) => `<sheet name="${X(s.name)}" sheetId="${i + 1}" r:id="rId${i + 1}"/>`).join('')}</sheets><calcPr calcId="191029" fullCalcOnLoad="1"/></workbook>`],
     ['xl/_rels/workbook.xml.rels', rels([...sheets.map((_, i) => ['worksheet', `worksheets/sheet${i + 1}.xml`]), ['styles', 'styles.xml']])],

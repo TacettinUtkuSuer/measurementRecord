@@ -92,26 +92,27 @@ const nodesOf = r => {
 };
 
 /**
- * Farklı sıfırlarla alınmış ölçümleri ortak noktalardan hizalar:  okuma = ofset(grup) + profil(nokta).
- * Ortak noktası olmayan gruplar hizalanamaz; en geniş kapsamalı bağlı küme döner.
+ * Turları ortak ölçülen noktalardan hizalar:  okuma = ofset(tur) + profil(nokta).
+ * Kural: bir x kendi içinde tek saat sıfırıyla ölçülür. Ortak noktası olmayan turlar bu yüzden aynı sıfırda sayılır (ofset 0).
  */
 export function align(list) {
-  if (!list.length) return { offsets: new Map(), used: [], groups: 0 };
   const parent = {}, find = a => parent[a] === a ? a : (parent[a] = find(parent[a]));
   const add = a => { if (!(a in parent)) parent[a] = a; };
   for (const r of list) for (const [n] of nodesOf(r)) { const g = 'g' + r.g; add(g); add('n' + n); parent[find(g)] = find('n' + n); }
-  const comps = {};
+  const comps = {}, offsets = new Map();
   for (const r of list) (comps[find('g' + r.g)] ??= []).push(r);
-  const used = Object.values(comps).sort((a, b) => coverage(b) - coverage(a) || b.length - a.length)[0];
-  const gs = [...new Set(used.map(r => r.g))].sort((a, b) => a - b), ix = new Map(gs.map((g, i) => [g, i]));
-  const G = gs.length, L = gs.map(() => Array(G).fill(0)), rhs = Array(G).fill(0), byNode = {};
-  for (const r of used) for (const [n, v] of nodesOf(r)) (byNode[n] ??= []).push([ix.get(r.g), v]);
-  for (const obs of Object.values(byNode)) {
-    const m = mean(obs.map(o => o[1]));
-    for (const [i, v] of obs) { L[i][i]++; rhs[i] += v - m; for (const [j] of obs) L[i][j] -= 1 / obs.length; }
+  for (const used of Object.values(comps)) {
+    const gs = [...new Set(used.map(r => r.g))].sort((a, b) => a - b), ix = new Map(gs.map((g, i) => [g, i]));
+    const G = gs.length, L = gs.map(() => Array(G).fill(0)), rhs = Array(G).fill(0), byNode = {};
+    for (const r of used) for (const [n, v] of nodesOf(r)) (byNode[n] ??= []).push([ix.get(r.g), v]);
+    for (const obs of Object.values(byNode)) {
+      const m = mean(obs.map(o => o[1]));
+      for (const [i, v] of obs) { L[i][i]++; rhs[i] += v - m; for (const [j] of obs) L[i][j] -= 1 / obs.length; }
+    }
+    const sol = G > 1 ? solve(L.slice(1).map(r => r.slice(1)), rhs.slice(1)) : [];
+    gs.forEach((g, i) => offsets.set(g, i ? round(sol[i - 1], 9) : 0));
   }
-  const sol = G > 1 ? solve(L.slice(1).map(r => r.slice(1)), rhs.slice(1)) : [];
-  return { offsets: new Map(gs.map((g, i) => [g, i ? round(sol[i - 1], 9) : 0])), used, groups: G };
+  return { offsets, used: list, fitted: offsets.size - Object.keys(comps).length };   // fitted: kestirilen ofset sayısı
 }
 
 /** r(θ)=a0+a·cosθ+b·sinθ en küçük kareler; noktalar turu yeterince kapsamıyorsa null. */
@@ -144,7 +145,7 @@ export const byOrder = (p, q) => p.a0 - q.a0 || p.a1 - q.a1 || p.t - q.t;
 export function analyseX(project, x) {
   const d = project.d, uB = d / Math.sqrt(6);
   const list = project.readings.filter(r => r.x === x && !r.ex).sort(byOrder);
-  const al = align(list), usedSet = new Set(al.used);
+  const al = align(list);
   const map = new Map();
   for (const r of list) { const k = keyOf(r); if (!map.has(k)) map.set(k, { key: k, a0: r.a0, a1: r.a1, rows: [] }); map.get(k).rows.push(r); }
   const sectors = [...map.values()];
@@ -152,7 +153,7 @@ export function analyseX(project, x) {
     s.R = s.rows.map(r => round(r.max - r.min)); s.n = s.R.length; s.meanR = mean(s.R); s.sR = sd(s.R);
     s.lo = Math.min(...s.R); s.hi = Math.max(...s.R);
     const o = outlierIndex(s.R, d); s.outlier = o < 0 ? null : s.rows[o].id;
-    const u = s.rows.filter(r => usedSet.has(r)); s.nAl = u.length;
+    const u = s.rows; s.nAl = u.length;
     s.mins = u.map(r => r.min - al.offsets.get(r.g)); s.maxs = u.map(r => r.max - al.offsets.get(r.g));
     s.m = u.length ? mean(s.mins) : null; s.M = u.length ? mean(s.maxs) : null;
   }
@@ -162,13 +163,13 @@ export function analyseX(project, x) {
     s.sUsed = own ? s.sR : sP; s.nu = own ? s.n - 1 : nuP;
     s.unc = s.sUsed == null ? null : expand(s.sUsed / Math.sqrt(s.n), uB, s.nu);
   }
-  const out = { x, n: list.length, sectors, offsets: al.offsets, used: usedSet, groups: al.groups, dropped: list.length - al.used.length,
+  const out = { x, n: list.length, sectors, offsets: al.offsets, fitted: al.fitted, mismatch: null,
     cov: coverage(al.used), sP, tir: null, U: null, sA: null, nuA: 0, fit: null, pts: [] };
   const A = sectors.filter(s => s.nAl);
   if (A.length) {
     const p = A.reduce((b, s) => s.M > b.M ? s : b), q = A.reduce((b, s) => s.m < b.m ? s : b);
     out.tir = p.M - q.m;
-    out.nuA = A.reduce((t, s) => t + 2 * (s.nAl - 1), 0) - (al.groups - 1);
+    out.nuA = A.reduce((t, s) => t + 2 * (s.nAl - 1), 0) - al.fitted;
     if (out.nuA > 0) {
       out.sA = Math.sqrt(A.reduce((t, s) => t + devsq(s.mins) + devsq(s.maxs), 0) / out.nuA);
       out.unc = expand(out.sA * Math.sqrt(1 / p.nAl + 1 / q.nAl), uB, out.nuA); out.U = out.unc.U;
@@ -178,6 +179,7 @@ export function analyseX(project, x) {
   for (const r of al.used) if (r.start != null) { const a = r.a0 % 360; (pm.get(a) ?? pm.set(a, []).get(a)).push(r.start - al.offsets.get(r.g)); }
   out.pts = [...pm].map(([ang, v]) => ({ ang, v: mean(v) })).sort((p, q) => p.ang - q.ang);
   out.fit = fitEccentricity(out.pts);
+  for (const p of A) for (const q of A) if (p !== q && !out.mismatch && touching(p, q) && p.m > q.M + 2 * d) out.mismatch = [q, p];
   out.drift = null;
   for (const c of project.closures.filter(c => c.x === x)) {
     const s = list.filter(r => r.g === c.g && r.a0 === 0 && r.start != null && r.t < c.t).sort((a, b) => a.t - b.t)[0];
@@ -189,13 +191,21 @@ export function analyseX(project, x) {
 
 export const xsOf = p => [...new Set(p.readings.filter(r => !r.ex).map(r => r.x))].sort((a, b) => a - b);
 
-/** Yeni/düzenlenen okumayı aynı sıfırla alınmış komşularla karşılaştırır (komşu bölgeler bir sınır noktasını paylaşır). */
+/** Aynı bölgeyi veya bir sınır noktasını paylaşan iki aralık (hizalı) örtüşmek zorundadır. */
+const touching = (p, q) => p.a0 === q.a0 && p.a1 === q.a1 || p.a1 % 360 === q.a0 % 360 || q.a1 % 360 === p.a0 % 360;
+
+/** Sıradaki okumanın tur numarası: tamamlanmış tur 0°'den yeniden başlıyorsa yeni tur açılır. */
+export function turnFor(project, x, g, a0, stay) {
+  const all = project.readings.filter(r => r.x === x && !r.ex), done = coverage(all.filter(r => r.g === g)) >= 360;
+  return done && a0 === 0 && !stay ? Math.max(...project.readings.filter(r => r.x === x).map(r => r.g)) + 1 : g;
+}
+
 export function checkReading(project, r) {
-  if (r.min > r.max) return { error: 'En küçük değer, en büyükten büyük olamaz.' };
-  if (r.start != null && (r.start < r.min || r.start > r.max)) return { error: 'Başlangıç değeri en küçük ile en büyük arasında olmalı: ölçüm o noktadan başlıyor.' };
-  const d = project.d, same = project.readings.filter(o => o.id !== r.id && !o.ex && o.x === r.x && o.g === r.g);
-  const prev = same.filter(o => o.a1 % 360 === r.a0 % 360), next = same.filter(o => o.a0 % 360 === r.a1 % 360);
-  for (const o of [...prev, ...next]) if (r.min > o.max + d || r.max < o.min - d)
-    return { warn: `${o.a0}–${o.a1}° bölgesiyle (${o.min}…${o.max}) uyuşmuyor. Saat kaymış ya da sıfırlanmış olabilir.` };
+  if (r.start != null && (r.start < r.min || r.start > r.max)) return { error: `Başlangıç okuması (${r.start}) iki uç değerin (${r.min} ve ${r.max}) arasında olmalı: ölçüm o noktadan başlıyor.` };
+  const list = [...project.readings.filter(o => o.id !== r.id && !o.ex && o.x === r.x), r], { offsets } = align(list), tol = 2 * project.d, off = offsets.get(r.g);
+  for (const o of list) if (o !== r && touching(o, r)) {
+    const k = off - offsets.get(o.g);
+    if (r.min - k > o.max + tol || r.max - k < o.min - tol) return { warn: `${o.a0}–${o.a1}° bölgesiyle (${round(o.min + k, 1)} … ${round(o.max + k, 1)}) uyuşmuyor. Yanlış yazılmış ya da saat oynamış olabilir.` };
+  }
   return {};
 }
